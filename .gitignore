@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Next.js
+apps/web/.next/
+apps/web/out/
+
+# Worker build output
+apps/worker/dist/
+
+# Env files
+.env
+.env.local
+.env.*.local
+
+# Prisma
+packages/db/generated/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
