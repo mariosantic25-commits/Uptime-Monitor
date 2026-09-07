@@ -1,0 +1,116 @@
+// Prisma schema for Uptime Monitor.
+// Shared by apps/web and apps/worker via the @uptime-monitor/db package.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Neon's pooled connection (via PgBouncer) is used for normal app queries.
+  // directUrl is used for migrations, which need a direct (non-pooled)
+  // connection to the database.
+  directUrl = env("DIRECT_URL")
+}
+
+enum CheckStatus {
+  UP
+  DOWN
+}
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  hashedPassword String
+  name           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  monitors    Monitor[]
+  statusPages StatusPage[]
+}
+
+model Monitor {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name            String
+  url             String
+  intervalSeconds Int      @default(60)
+  isActive        Boolean  @default(true)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  checks              Check[]
+  incidents           Incident[]
+  statusPageMonitors  StatusPageMonitor[]
+
+  // Almost every dashboard query is "give me this monitor's data" —
+  // indexing userId speeds up "list my monitors" queries.
+  @@index([userId])
+}
+
+model Check {
+  id               String      @id @default(cuid())
+  monitorId        String
+  monitor          Monitor     @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  status           CheckStatus
+  httpStatusCode   Int?
+  responseTimeMs   Int?
+  errorMessage     String?
+
+  checkedAt        DateTime    @default(now())
+
+  // This is the highest-volume table (one row per monitor per ~60s).
+  // Uptime/response-time queries always filter by monitor + a time window
+  // and order by checkedAt, so this composite index covers that pattern.
+  @@index([monitorId, checkedAt])
+}
+
+model Incident {
+  id              String    @id @default(cuid())
+  monitorId       String
+  monitor         Monitor   @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  startedAt       DateTime  @default(now())
+  resolvedAt      DateTime?
+  durationSeconds Int?
+
+  cause           String?
+
+  @@index([monitorId, startedAt])
+}
+
+model StatusPage {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  slug        String   @unique
+  title       String
+  description String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  monitors    StatusPageMonitor[]
+}
+
+// Explicit join table (rather than an implicit many-to-many) so a user can
+// choose exactly which monitors are public, and so we can extend it later
+// (e.g. custom display name per monitor, ordering) without a migration
+// headache.
+model StatusPageMonitor {
+  id           String     @id @default(cuid())
+  statusPageId String
+  statusPage   StatusPage @relation(fields: [statusPageId], references: [id], onDelete: Cascade)
+  monitorId    String
+  monitor      Monitor    @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@unique([statusPageId, monitorId])
+}
